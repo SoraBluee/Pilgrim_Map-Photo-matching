@@ -1,0 +1,1 @@
+export default {"schemaVersion":1,"id":"reference-web-v1","preset":"resize-only","maxEdge":1600,"thumbnailMaxEdge":640,"format":"webp","quality":90,"thumbnailQuality":86,"method":6,"allowUpscale":false};

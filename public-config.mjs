@@ -1,0 +1,1 @@
+export default {"supabaseUrl":"https://lynckgqeitswfkanrcot.supabase.co","portalUrl":"https://reona-pilgrim-photo-account.closeddune16.chatgpt.site/","workbenchUrl":"https://sorabluee.github.io/Pilgrim_Map-Photo-matching/","publicSiteUrl":"https://sorabluee.github.io/pilgrim_test/","publishableKey":"sb_publishable_X1ElayZi5wZycCMufmbuEw__JkqCYOx"};

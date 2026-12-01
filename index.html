@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src https://lynckgqeitswfkanrcot.supabase.co https://tiles.openfreemap.org; img-src 'self' data: blob: https://sorabluee.github.io https://tiles.openfreemap.org; worker-src 'self'">
+  <meta name="referrer" content="no-referrer">
+  <title>共享地图配图 · ReoNa 聖地巡礼</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./site/vendor/maplibre-6.16.0/maplibre-gl.css">
+  <link rel="stylesheet" href="./place-photo.css">
+  <link rel="stylesheet" href="./shared-photo.css">
+  <script defer src="./vendor/supabase.js"></script>
+  <script type="module" src="./place-photo.mjs"></script>
+</head>
+<body data-mode="shared">
+<main>
+  <header class="page-header">
+    <p>ReoNa · 聖地巡礼</p>
+    <h1>共享地图配图</h1>
+    <div class="account-controls" aria-label="账户">
+      <button id="login" class="primary" type="button" disabled>登录</button>
+      <button id="change-password" type="button" hidden>修改密码</button>
+      <button id="logout" type="button" hidden>退出</button>
+    </div>
+  </header>
+  <p id="account-status" role="status">使用管理员发放的 UUID 和密码登录。</p>
+  <div class="layout" id="workspace" hidden>
+    <section class="places" aria-labelledby="places-title">
+      <div class="section-heading"><h2 id="places-title">地图地点</h2><span id="place-count"></span></div>
+      <div class="filters">
+        <input id="search" type="search" aria-label="搜索地图地点" placeholder="搜索地点或出处">
+        <select id="region" aria-label="筛选地区"><option value="">全部地区</option></select>
+      </div>
+      <div id="map" aria-label="地点地图"></div>
+      <p id="map-status" class="hint" aria-live="polite">正在读取地图地点…</p>
+      <ul id="place-list" aria-label="地图地点列表"></ul>
+    </section>
+    <section class="detail" aria-labelledby="place-title">
+      <div class="section-heading"><h2 id="place-title">先选择地图地点</h2></div>
+      <p id="place-meta" class="hint"></p>
+      <form id="photo-form" hidden>
+        <fieldset>
+          <legend>添加照片</legend>
+          <label>出处或画面条目<select id="source" required></select></label>
+          <label id="time-field" hidden>截图时间（可选）<input id="time" placeholder="例如 1:24" inputmode="decimal"></label>
+          <label class="file-field">照片<input id="files" type="file" multiple accept=".jpg,.jpeg,.jfif,.png,.webp"></label>
+          <ul id="selection" class="photo-grid" aria-label="待上传照片"></ul>
+          <label class="approval"><input id="approved" type="checkbox" required>这些照片已核对，可用于项目展示</label>
+          <div class="account-controls">
+            <button class="primary" id="submit-photos" type="submit" disabled>提交共享配图</button>
+            <button id="clear-selection" type="button" hidden>清除本批</button>
+          </div>
+        </fieldset>
+      </form>
+      <p id="notice" role="status"></p>
+      <section id="existing" hidden>
+        <div class="section-heading"><h3>公开站已有图片</h3><span id="photo-count"></span></div>
+        <ul id="synced" class="photo-grid"></ul>
+      </section>
+      <section id="shared-section" hidden>
+        <div class="section-heading"><h3>此地点的共享配图</h3><button id="refresh-photos" type="button">刷新</button></div>
+        <p id="shared-status" class="hint" role="status"></p>
+        <ul id="shared-photos" class="photo-grid"></ul>
+        <button id="more-photos" type="button" hidden>更多</button>
+      </section>
+    </section>
+  </div>
+  <section class="detail" id="review-section" hidden aria-labelledby="review-title">
+    <div class="section-heading">
+      <h2 id="review-title">配图审核</h2>
+      <div class="account-controls">
+        <button id="copy-review-ids" type="button">复制本页通过项 ID</button>
+        <button id="copy-session" type="button">复制临时导入会话</button>
+      </div>
+    </div>
+    <label class="review-filter">审核状态<select id="review-filter"><option value="submitted">待审核</option><option value="approved">已通过</option><option value="rejected">未通过</option><option value="imported">已入库</option><option value="uploading">上传未完成</option><option value="abandoned">已关闭</option></select></label>
+    <p id="review-status" class="hint" role="status"></p>
+    <ul id="review-photos" class="review-grid"></ul>
+    <button id="more-review" type="button" hidden>更多</button>
+  </section>
+  <dialog id="photo-dialog" aria-labelledby="preview-title">
+    <form method="dialog"><button type="submit">关闭</button></form>
+    <h2 id="preview-title">配图预览</h2>
+    <p id="preview-status" role="status"></p>
+    <img id="preview-image" alt="" hidden>
+  </dialog>
+</main>
+</body>
+</html>

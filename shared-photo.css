@@ -1,0 +1,21 @@
+.page-header { display: grid; grid-template-columns: 1fr auto; column-gap: 18px; align-items: end; }
+.page-header h1 { grid-column: 1; }
+.page-header .account-controls { grid-column: 2; grid-row: 1 / 3; }
+.account-controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+#account-status { color: var(--muted); margin-bottom: 16px; }
+#shared-section, #review-section { margin-top: 18px; }
+#shared-section { border-top: 1px solid var(--line); padding-top: 12px; }
+#more-photos, #more-review { margin-top: 10px; }
+.image-button { width: 100%; padding: 0; overflow: hidden; }
+.image-button img { margin: 0; }
+.photo-grid span { display: block; }
+.review-filter { width: min(220px, 100%); margin-top: 12px; }
+.review-grid { display: grid; gap: 12px; list-style: none; padding: 0; }
+.review-grid li { display: grid; grid-template-columns: 145px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.review-grid img { width: 100%; height: 96px; display: block; object-fit: contain; background: #f1ece6; }
+.review-grid p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.review-grid textarea { display: block; width: min(360px,100%); padding: 6px; font: inherit; border: 1px solid var(--line); border-radius: 6px; }
+dialog { border: 1px solid var(--line); border-radius: 12px; color: inherit; background: #fffdfa; width: min(98vw, 1100px); }
+dialog form { float: right; }
+dialog::backdrop { background: rgb(38 32 29 / .65); }
+#preview-image { display: block; max-width: 100%; max-height: 75vh; margin: 10px auto 0; object-fit: contain; }
