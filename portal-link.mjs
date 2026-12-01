@@ -11,11 +11,11 @@ export function openPortal(url, mode, memberUuid) {
   if (!popup) return Promise.reject(new Error('浏览器拦截了账户窗口，请允许弹窗后重试。'));
   return new Promise((resolve, reject) => {
     let initialized = false;
-    function finish(result, error) {
+    function finish(result, error, keepOpen = false) {
       window.removeEventListener('message', message);
       clearInterval(poll);
       clearTimeout(deadline);
-      popup.close();
+      if (!keepOpen) popup.close();
       if (error) reject(error);
       else resolve(result);
     }
@@ -29,8 +29,9 @@ export function openPortal(url, mode, memberUuid) {
       }
       if (!initialized || data.nonce !== nonce) return;
       if (data.type === 'cancel') finish(null);
-      else if (mode === 'login' && data.type === 'session' && data.session?.access_token && data.session?.refresh_token) {
-        finish(data.session);
+      else if (data.type === 'session' && data.session?.access_token && data.session?.refresh_token) {
+        if (mode === 'login') finish(data.session);
+        if (mode === 'owner-workbench-login') finish({session: data.session, portal: popup}, undefined, true);
       } else if (mode === 'change-password' && data.type === 'changed') finish({changed: true});
     }
     window.addEventListener('message', message);

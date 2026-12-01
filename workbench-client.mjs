@@ -1,12 +1,13 @@
 import config from './public-config.mjs';
 import profile from './image-profile.mjs';
 import {openPortal} from './portal-link.mjs';
-import {sha256} from './image-spec.mjs';
+import {previewWebp, sha256} from './image-spec.mjs';
 import {installGalleries, states} from './workbench-gallery.mjs';
 
 const node = id => document.getElementById(id);
 const status = text => node('account-status').textContent = text;
 const storageName = 'place-photo-submissions';
+const galleryBucket = 'place-photo-gallery';
 
 const messages = {
   catalog_revision_changed: '地点目录已更新。核对当前地点和出处后再提交。',
@@ -51,9 +52,11 @@ function processInWorker(worker, file, index) {
 
 export function startShared(view) {
   if (!globalThis.supabase?.createClient) throw new Error('工作台缺少 Supabase 客户端资源。');
-  let sdk, member, userId, selectedPlace;
+  let sdk, member, userId, selectedPlace, ownerPortal;
   let queue = [], worker, queueVersion = 0, busy = false, processing = false;
   let authRevision = 0;
+  let galleryRequest;
+  const galleryUrls = new Set();
   const galleries = installGalleries({rpc, download, place: () => selectedPlace, role: () => member?.role,
     signedIn: () => Boolean(member), cleanup: async id => {
       const paths = await rpc('photo_cleanup_claim', {p_id: id});
@@ -92,6 +95,55 @@ export function startShared(view) {
     return data;
   }
 
+  function clearExisting() {
+    galleryRequest?.abort();
+    for (const url of galleryUrls) URL.revokeObjectURL(url);
+    galleryUrls.clear();
+  }
+
+  function showExisting(entries) {
+    clearExisting();
+    galleryRequest = new AbortController();
+    const signal = galleryRequest.signal;
+    const list = node('synced');
+    const storage = sdk.storage.from(galleryBucket);
+    list.replaceChildren();
+    if (!entries.length) {
+      const empty = document.createElement('li');
+      empty.textContent = '还没有照片';
+      list.append(empty);
+      return;
+    }
+    for (const {image, label} of entries) {
+      const {row, state} = rowNode(label);
+      state.textContent = '加载缩略图…';
+      list.append(row);
+      void (async () => {
+        try {
+          const key = image.object;
+          if (!/^[a-f0-9]{64}\.webp$/.test(key)) throw new Error('图片地址无效。');
+          const {data, error} = await storage.download(key, {}, {cache: 'no-store', signal});
+          if (signal.aborted) return;
+          if (error || await sha256(data) + '.webp' !== key) throw new Error('无法验证缩略图。');
+          const url = await previewWebp(data);
+          if (signal.aborted) {
+            URL.revokeObjectURL(url);
+            return;
+          }
+          galleryUrls.add(url);
+          const thumbnail = document.createElement('img');
+          thumbnail.alt = '';
+          thumbnail.addEventListener('error', () => { state.textContent = '缩略图无法解码。'; });
+          state.textContent = '';
+          thumbnail.src = url;
+          row.prepend(thumbnail);
+        } catch {
+          if (!signal.aborted) state.textContent = '缩略图暂不可用。';
+        }
+      })();
+    }
+  }
+
   function clearQueue() {
     queueVersion++;
     worker?.terminate();
@@ -112,9 +164,12 @@ export function startShared(view) {
     view.fields.disabled = false;
     busy = false;
     galleries.clear();
+    clearExisting();
     view.clearPlaces();
-    for (const id of ['workspace', 'logout', 'change-password', 'review-section']) node(id).hidden = true;
-    node('login').hidden = false;
+    ownerPortal?.close();
+    ownerPortal = undefined;
+    for (const id of ['workspace', 'logout', 'change-password', 'review-section', 'manage-accounts']) node(id).hidden = true;
+    for (const id of ['login', 'owner-entry']) node(id).hidden = false;
     status(message);
     if (previous) {
       void previous.auth.stopAutoRefresh();
@@ -122,7 +177,7 @@ export function startShared(view) {
     }
   }
 
-  async function loadAccount(session) {
+  async function loadAccount(session, adminWindow) {
     const attempt = ++authRevision;
     sdk = globalThis.supabase.createClient(config.supabaseUrl, config.publishableKey, {auth: {
       persistSession: false, autoRefreshToken: true, detectSessionInUrl: false,
@@ -140,30 +195,56 @@ export function startShared(view) {
         setTimeout(() => { if (attempt === authRevision) signOut('会话已失效，请重新登录。'); }, 0);
       }
     });
-    for (const id of ['workspace', 'logout', 'change-password']) node(id).hidden = false;
-    node('login').hidden = true;
+    ownerPortal = adminWindow;
+    for (const id of ['workspace', 'logout']) node(id).hidden = false;
+    node('change-password').hidden = Boolean(ownerPortal);
+    node('manage-accounts').hidden = !ownerPortal;
+    for (const id of ['login', 'owner-entry']) node(id).hidden = true;
     node('review-section').hidden = member.role !== 'maintainer';
     status(!catalog.revision ? '地点目录尚未同步。'
-      : member.initialPassword ? '已登录，可使用「修改密码」更新初始密码。' : '已登录。');
+      : ownerPortal ? '已登录 · 超级管理员'
+        : member.initialPassword ? '已登录，可使用「修改密码」更新初始密码。' : '已登录。');
     await view.loadPlaces(catalog);
     if (attempt === authRevision && member?.role === 'maintainer') void galleries.review();
   }
 
   async function access(mode, button) {
     button.disabled = true;
+    const signIn = mode !== 'change-password';
+    if (signIn) {
+      node('login').disabled = true;
+      node('owner-entry').disabled = true;
+    }
+    let adminWindow;
     try {
       const result = await openPortal(config.portalUrl, mode, member?.memberUuid);
       if (!result) return;
-      if (mode === 'change-password') signOut('密码已更新，请使用新密码登录。');
-      else await loadAccount(result);
+      if (!signIn) signOut('密码已更新，请使用新密码登录。');
+      else if (mode === 'owner-workbench-login') {
+        adminWindow = result.portal;
+        await loadAccount(result.session, adminWindow);
+      } else await loadAccount(result);
     } catch (error) {
-      if (mode === 'login' && sdk) signOut(error.message);
+      adminWindow?.close();
+      if (signIn && sdk) signOut(error.message);
       else status(error.message);
-    } finally { button.disabled = false; }
+    } finally {
+      button.disabled = false;
+      if (signIn) {
+        node('login').disabled = false;
+        node('owner-entry').disabled = false;
+      }
+    }
   }
 
   node('login').addEventListener('click', event => void access('login', event.currentTarget));
+  node('owner-entry').addEventListener('click', event => void access('owner-workbench-login', event.currentTarget));
+  node('manage-accounts').addEventListener('click', () => {
+    if (ownerPortal && !ownerPortal.closed) ownerPortal.focus();
+    else window.open(new URL('#manage', config.portalUrl), '_blank', 'noopener');
+  });
   node('login').disabled = false;
+  node('owner-entry').disabled = false;
   node('change-password').addEventListener('click', event => {
     if (!canDiscard()) return;
     void access('change-password', event.currentTarget);
@@ -319,11 +400,7 @@ export function startShared(view) {
     }
   }
 
-  return {selectFiles, submit, updateControls, currentPlace: () => selectedPlace,
+  return {selectFiles, submit, updateControls, showExisting, currentPlace: () => selectedPlace,
     canChangePlace: id => id === selectedPlace || canDiscard(),
-    choosePlace(id) { selectedPlace = id; galleries.select(); },
-    existingPhoto(path) {
-      return /^assets\/processed\/[a-z0-9/-]+\/[a-zA-Z0-9_-]+\.webp$/.test(path)
-        ? new URL(path, config.publicSiteUrl).href : 'data:,';
-    }};
+    choosePlace(id) { selectedPlace = id; galleries.select(); }};
 }

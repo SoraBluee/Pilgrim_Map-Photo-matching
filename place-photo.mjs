@@ -186,6 +186,19 @@ function updateSelection() {
   }));
 }
 
+function renderExisting(place) {
+  const gallery = place.sources.flatMap(({images, label}) => images.map(image => ({image, label})));
+  element('existing').hidden = false;
+  element('photo-count').textContent = gallery.length + ' 张';
+  if (shared) {
+    shared.showExisting(gallery);
+    return;
+  }
+  const cards = gallery.map(({image, label}) => photoCard('./site/' + image.src, label));
+  element('synced').replaceChildren(...cards);
+  if (!cards.length) element('synced').append(textNode('li', '还没有照片'));
+}
+
 function choose(id, pan = true, keepSource = '') {
   if (busy) return;
   selected = data.places.find(place => place.id === id);
@@ -205,11 +218,7 @@ function choose(id, pan = true, keepSource = '') {
   element('place-title').textContent = name(selected);
   element('place-meta').textContent = [selected.region, lat.toFixed(6) + ', ' + lng.toFixed(6)].filter(Boolean).join(' · ');
   renderSources(selected, keepSource);
-  element('existing').hidden = false;
-  element('photo-count').textContent = count(selected) + ' 张';
-  const cards = selected.sources.flatMap(entry => entry.images.map(image => photoCard(shared ? shared.existingPhoto(image.src) : './site/' + image.src, entry.label)));
-  element('synced').replaceChildren(...cards);
-  if (!cards.length) element('synced').append(textNode('li', '还没有照片'));
+  renderExisting(selected);
   renderPlaces();
   if (map && pan) map.easeTo({center: [lng, lat], zoom: shared ? map.getZoom() : Math.max(map.getZoom(), 14)});
   if (shared) shared.choosePlace(selected.id);
@@ -296,6 +305,14 @@ async function loadPlaces(snapshot, preserve = false) {
   const regions = [...new Set(data.places.map(place => place.region).filter(Boolean))];
   element('region').replaceChildren(new Option('全部地区', ''), ...regions.map(region => new Option(region, region)));
   if (regions.includes(region)) element('region').value = region;
+  if (preserve && selected && shared) {
+    const current = data.places.find(place => place.id === selected.id);
+    if (current) renderExisting(current);
+    else {
+      shared.showExisting([]);
+      element('existing').hidden = true;
+    }
+  }
   renderPlaces();
   if (!map && !preserve) {
     element('map-status').textContent = '地点已可选择，正在加载底图…';

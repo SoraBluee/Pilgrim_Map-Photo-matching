@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src https://lynckgqeitswfkanrcot.supabase.co https://tiles.openfreemap.org; img-src 'self' data: blob: https://sorabluee.github.io https://tiles.openfreemap.org; worker-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src https://lynckgqeitswfkanrcot.supabase.co https://tiles.openfreemap.org; img-src 'self' data: blob: https://tiles.openfreemap.org; worker-src 'self'">
   <meta name="referrer" content="no-referrer">
   <title>共享地图配图 · ReoNa 聖地巡礼</title>
   <link rel="icon" href="data:,">
@@ -19,7 +19,9 @@
     <p>ReoNa · 聖地巡礼</p>
     <h1>共享地图配图</h1>
     <div class="account-controls" aria-label="账户">
-      <button id="login" class="primary" type="button" disabled>登录</button>
+      <button id="login" class="primary" type="button" disabled>成员登录</button>
+      <button id="owner-entry" type="button" disabled>超级管理员登录</button>
+      <button id="manage-accounts" type="button" hidden>账号管理</button>
       <button id="change-password" type="button" hidden>修改密码</button>
       <button id="logout" type="button" hidden>退出</button>
     </div>
@@ -55,7 +57,7 @@
       </form>
       <p id="notice" role="status"></p>
       <section id="existing" hidden>
-        <div class="section-heading"><h3>公开站已有图片</h3><span id="photo-count"></span></div>
+        <div class="section-heading"><h3>已有参考图</h3><span id="photo-count"></span></div>
         <ul id="synced" class="photo-grid"></ul>
       </section>
       <section id="shared-section" hidden>
