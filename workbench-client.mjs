@@ -86,14 +86,28 @@ export function startShared(view) {
 
   function bucket() { return sdk.storage.from(storageName); }
 
-  async function download(path) {
-    if (!sdk || !/^[a-f0-9-]{36}\/[a-f0-9-]{36}\/(?:display|thumb)\.webp$/.test(path)) {
-      throw new Error('图片地址无效。');
+  async function readMedia(bucket, path, signal) {
+    const caller = sdk;
+    const session = (await caller?.auth.getSession())?.data?.session;
+    if (!session?.access_token || caller !== sdk) throw new Error('会话已结束。');
+    const timeout = AbortSignal.timeout(20000);
+    const response = await fetch(config.supabaseUrl + '/functions/v1/photo-media', {
+      method: 'POST', cache: 'no-store', redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      headers: {'Content-Type': 'application/json', apikey: config.publishableKey,
+        Authorization: 'Bearer ' + session.access_token},
+      body: JSON.stringify({bucket, path}),
+    });
+    if (caller !== sdk) throw new Error('会话已结束。');
+    if (!response.ok) {
+      const reason = new Error('无法读取照片，请检查权限或网络后重试。');
+      reason.status = response.status;
+      throw reason;
     }
-    const {data, error} = await bucket().download(path, {}, {cache: 'no-store'});
-    if (error) throw backendError(error);
-    return data;
+    return response.blob();
   }
+
+  function download(path) { return readMedia(storageName, path); }
 
   function clearExisting() {
     galleryRequest?.abort();
@@ -106,7 +120,6 @@ export function startShared(view) {
     galleryRequest = new AbortController();
     const signal = galleryRequest.signal;
     const list = node('synced');
-    const storage = sdk.storage.from(galleryBucket);
     list.replaceChildren();
     if (!entries.length) {
       const empty = document.createElement('li');
@@ -122,9 +135,9 @@ export function startShared(view) {
         try {
           const key = image.object;
           if (!/^[a-f0-9]{64}\.webp$/.test(key)) throw new Error('图片地址无效。');
-          const {data, error} = await storage.download(key, {}, {cache: 'no-store', signal});
+          const data = await readMedia(galleryBucket, key, signal);
           if (signal.aborted) return;
-          if (error || await sha256(data) + '.webp' !== key) throw new Error('无法验证缩略图。');
+          if (await sha256(data) + '.webp' !== key) throw new Error('无法验证缩略图。');
           const url = await previewWebp(data);
           if (signal.aborted) {
             URL.revokeObjectURL(url);
@@ -330,18 +343,16 @@ export function startShared(view) {
 
   async function uploadVariation(item, field, path) {
     if (item.confirmed.has(field)) return;
-    const storage = bucket();
-    const existing = await storage.exists(path);
-    if (existing.data === true) {
-      const image = await download(path);
+    let image;
+    try { image = await download(path); }
+    catch (error) { if (error.status !== 404) throw error; }
+    if (image) {
       if (image.size !== item[field].size || await sha256(image) !== item[field + 'Sha']) {
         throw new Error('已保存文件与本批照片不匹配。');
       }
-    } else if (existing.data === false) {
-      const {error} = await storage.upload(path, item[field], {upsert: false, contentType: 'image/webp', cacheControl: '0'});
-      if (error) throw backendError(error);
     } else {
-      throw backendError(existing.error);
+      const {error} = await bucket().upload(path, item[field], {upsert: false, contentType: 'image/webp', cacheControl: '0'});
+      if (error) throw backendError(error);
     }
     item.confirmed.add(field);
   }
