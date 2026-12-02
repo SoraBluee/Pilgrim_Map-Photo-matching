@@ -88,5 +88,33 @@
     <img id="preview-image" alt="" hidden>
   </dialog>
 </main>
+<dialog id="account-dialog" class="account-dialog" aria-labelledby="account-title">
+  <header><h2 id="account-title">账户</h2></header>
+  <p id="portal-status" role="status"></p>
+  <form id="member-form" hidden>
+    <label>成员 UUID<input id="member-uuid" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="36" required></label>
+    <label>当前密码<input id="member-password" type="password" autocomplete="current-password" enterkeyhint="go" maxlength="72" required></label>
+    <label id="new-password-field" hidden>新密码<input id="new-password" type="password" minlength="12" maxlength="72" autocomplete="new-password"></label>
+    <button id="member-submit" class="primary" type="submit">登录</button>
+  </form>
+  <form id="owner-login" hidden>
+    <label>管理员密码<input id="owner-password" type="password" autocomplete="current-password" enterkeyhint="go" maxlength="72" required></label>
+    <button id="owner-submit" class="primary" type="submit">超级管理员登录</button>
+  </form>
+  <section id="owner-panel" hidden>
+    <div class="account-controls">
+      <label>账号角色<select id="new-role"><option value="contributor">贡献者</option><option value="maintainer">维护者</option></select></label>
+      <button id="create-member" class="primary" type="button">生成成员账号</button>
+      <button id="reload-accounts" type="button">刷新</button>
+      <button id="owner-logout" type="button">退出账号管理</button>
+    </div>
+    <section id="credentials-panel" hidden>
+      <pre id="credentials"></pre>
+      <button id="clear-credentials" type="button">已保存，清除显示</button>
+    </section>
+    <ul id="accounts" aria-label="成员账号"></ul>
+  </section>
+  <button id="close-account" type="button">取消</button>
+</dialog>
 </body>
 </html>

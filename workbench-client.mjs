@@ -1,6 +1,6 @@
 import config from './public-config.mjs';
 import profile from './image-profile.mjs';
-import {openPortal} from './portal-link.mjs';
+import {openAccount, openAccountManagement, signOutAccount} from './account.mjs';
 import {previewWebp, sha256} from './image-spec.mjs';
 import {installGalleries, states} from './workbench-gallery.mjs';
 
@@ -52,7 +52,7 @@ function processInWorker(worker, file, index) {
 
 export function startShared(view) {
   if (!globalThis.supabase?.createClient) throw new Error('工作台缺少 Supabase 客户端资源。');
-  let sdk, member, userId, selectedPlace, ownerPortal;
+  let sdk, member, userId, selectedPlace;
   let queue = [], worker, queueVersion = 0, busy = false, processing = false;
   let authRevision = 0;
   let galleryRequest;
@@ -179,8 +179,7 @@ export function startShared(view) {
     galleries.clear();
     clearExisting();
     view.clearPlaces();
-    ownerPortal?.close();
-    ownerPortal = undefined;
+    signOutAccount();
     for (const id of ['workspace', 'logout', 'change-password', 'review-section', 'manage-accounts']) node(id).hidden = true;
     for (const id of ['login', 'owner-entry']) node(id).hidden = false;
     status(message);
@@ -190,7 +189,7 @@ export function startShared(view) {
     }
   }
 
-  async function loadAccount(session, adminWindow) {
+  async function loadAccount(session, superAdmin) {
     const attempt = ++authRevision;
     sdk = globalThis.supabase.createClient(config.supabaseUrl, config.publishableKey, {auth: {
       persistSession: false, autoRefreshToken: true, detectSessionInUrl: false,
@@ -208,14 +207,13 @@ export function startShared(view) {
         setTimeout(() => { if (attempt === authRevision) signOut('会话已失效，请重新登录。'); }, 0);
       }
     });
-    ownerPortal = adminWindow;
     for (const id of ['workspace', 'logout']) node(id).hidden = false;
-    node('change-password').hidden = Boolean(ownerPortal);
-    node('manage-accounts').hidden = !ownerPortal;
+    node('change-password').hidden = superAdmin;
+    node('manage-accounts').hidden = !superAdmin;
     for (const id of ['login', 'owner-entry']) node(id).hidden = true;
     node('review-section').hidden = member.role !== 'maintainer';
     status(!catalog.revision ? '地点目录尚未同步。'
-      : ownerPortal ? '已登录 · 超级管理员'
+      : superAdmin ? '已登录 · 超级管理员'
         : member.initialPassword ? '已登录，可使用「修改密码」更新初始密码。' : '已登录。');
     await view.loadPlaces(catalog);
     if (attempt === authRevision && member?.role === 'maintainer') void galleries.review();
@@ -228,17 +226,12 @@ export function startShared(view) {
       node('login').disabled = true;
       node('owner-entry').disabled = true;
     }
-    let adminWindow;
     try {
-      const result = await openPortal(config.portalUrl, mode, member?.memberUuid);
+      const result = await openAccount(mode, member?.memberUuid);
       if (!result) return;
       if (!signIn) signOut('密码已更新，请使用新密码登录。');
-      else if (mode === 'owner-workbench-login') {
-        adminWindow = result.portal;
-        await loadAccount(result.session, adminWindow);
-      } else await loadAccount(result);
+      else await loadAccount(result, mode === 'owner-workbench-login');
     } catch (error) {
-      adminWindow?.close();
       if (signIn && sdk) signOut(error.message);
       else status(error.message);
     } finally {
@@ -252,10 +245,7 @@ export function startShared(view) {
 
   node('login').addEventListener('click', event => void access('login', event.currentTarget));
   node('owner-entry').addEventListener('click', event => void access('owner-workbench-login', event.currentTarget));
-  node('manage-accounts').addEventListener('click', () => {
-    if (ownerPortal && !ownerPortal.closed) ownerPortal.focus();
-    else window.open(new URL('#manage', config.portalUrl), '_blank', 'noopener');
-  });
+  node('manage-accounts').addEventListener('click', openAccountManagement);
   node('login').disabled = false;
   node('owner-entry').disabled = false;
   node('change-password').addEventListener('click', event => {

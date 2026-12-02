@@ -19,3 +19,20 @@ dialog { border: 1px solid var(--line); border-radius: 12px; color: inherit; bac
 dialog form { float: right; }
 dialog::backdrop { background: rgb(38 32 29 / .65); }
 #preview-image { display: block; max-width: 100%; max-height: 75vh; margin: 10px auto 0; object-fit: contain; }
+.account-dialog { width: min(540px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: 22px; }
+.account-dialog h2 { margin: 0; }
+.account-dialog form { float: none; display: grid; gap: 12px; }
+.account-dialog [hidden] { display: none !important; }
+.account-dialog form input { min-width: 0; width: 100%; }
+.account-dialog form button { justify-self: start; }
+#portal-status { color: var(--muted); min-height: 1.5em; }
+#close-account { margin-top: 14px; }
+#accounts { list-style: none; padding: 0; }
+#accounts li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+#credentials-panel { padding: 8px 12px; margin-top: 12px; background: #f7ece7; }
+.account-dialog pre, .account-dialog code { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .page-header .account-controls { grid-column: 1 / -1; grid-row: auto; }
+  .account-dialog { padding: 16px; }
+  .account-dialog input, .account-dialog select, .account-dialog button { min-height: 44px; font-size: 16px; }
+}
