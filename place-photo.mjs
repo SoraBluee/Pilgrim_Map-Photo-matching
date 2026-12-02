@@ -344,7 +344,7 @@ try {
       element('login').hidden = true;
       throw new Error('请在独立浏览器标签页打开共享工作台。');
     }
-    const {startShared} = await import('./workbench-client.mjs');
+    const {startShared} = await import('./workbench-client.mjs?v=053c8d7e6f52e09b');
     shared = startShared({status, loadPlaces, clearPlaces, fields, selection, source, files,
       select: choose, setBusy: value => { busy = value; renderPlaces(); }});
   } else {

@@ -1,4 +1,4 @@
-import config from './public-config.mjs';
+import config from './public-config.mjs?v=053c8d7e6f52e09b';
 
 const node = id => document.getElementById(id);
 const dialog = node('account-dialog');

@@ -1,8 +1,8 @@
-import config from './public-config.mjs';
-import profile from './image-profile.mjs';
-import {openAccount, openAccountManagement, signOutAccount} from './account.mjs';
-import {previewWebp, sha256} from './image-spec.mjs';
-import {installGalleries, states} from './workbench-gallery.mjs';
+import config from './public-config.mjs?v=053c8d7e6f52e09b';
+import profile from './image-profile.mjs?v=053c8d7e6f52e09b';
+import {openAccount, openAccountManagement, signOutAccount} from './account.mjs?v=053c8d7e6f52e09b';
+import {previewWebp, sha256} from './image-spec.mjs?v=053c8d7e6f52e09b';
+import {installGalleries, states} from './workbench-gallery.mjs?v=053c8d7e6f52e09b';
 
 const node = id => document.getElementById(id);
 const status = text => node('account-status').textContent = text;
@@ -291,7 +291,7 @@ export function startShared(view) {
     queue = files.map(file => ({...rowNode(file.name), id: crypto.randomUUID(), confirmed: new Set()}));
     view.selection.append(...queue.map(item => item.row));
     updateControls();
-    try { worker = new Worker(new URL('./image-worker.mjs', import.meta.url), {type: 'module'}); }
+    try { worker = new Worker(new URL('./image-worker.mjs?v=053c8d7e6f52e09b', import.meta.url), {type: 'module'}); }
     catch {
       processing = false;
       view.status('浏览器无法启动压图模块。');
