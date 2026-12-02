@@ -1,4 +1,4 @@
-import {previewWebp} from './image-spec.mjs?v=289065a3c329ceb6';
+import {previewWebp} from './image-spec.mjs?v=8a5314de752a03af';
 
 export const states = {uploading: '上传未完成', submitted: '待审核', approved: '已通过', rejected: '未通过', imported: '已入库', abandoned: '已关闭'};
 const pageSize = 30;
@@ -23,7 +23,7 @@ function formatReference(row) {
   return '';
 }
 
-export function installGalleries({rpc, download, place, role, signedIn, cleanup, copyToken}) {
+export function installGalleries({rpc, download, place, role, cleanup, copyToken}) {
   const dialog = node('photo-dialog');
   const image = node('preview-image');
   let previewVersion = 0;
@@ -205,6 +205,7 @@ export function installGalleries({rpc, download, place, role, signedIn, cleanup,
   node('refresh-photos').addEventListener('click', () => void refresh());
   node('more-photos').addEventListener('click', () => void load('shared', true));
   node('more-review').addEventListener('click', () => void load('review', true));
+  node('refresh-review').addEventListener('click', () => void load('review'));
   node('review-filter').addEventListener('change', () => void load('review'));
   node('copy-review-ids').addEventListener('click', async () => {
     const group = groups.review;
@@ -221,12 +222,5 @@ export function installGalleries({rpc, download, place, role, signedIn, cleanup,
       groups.review.status.textContent = '已复制临时会话。粘贴到本机导入器后，请清除剪贴板。';
     } catch (error) { groups.review.status.textContent = error.message; }
   });
-  function refreshWhenVisible() {
-    if (signedIn() && !document.hidden && place() && !dialog.open) void refresh();
-  }
-  window.addEventListener('focus', refreshWhenVisible);
-  document.addEventListener('visibilitychange', refreshWhenVisible);
-  setInterval(refreshWhenVisible, 30000);
-
   return {clear, select, refresh, review: () => load('review')};
 }

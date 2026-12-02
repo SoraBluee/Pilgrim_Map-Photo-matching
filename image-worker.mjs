@@ -1,5 +1,5 @@
-import {fit, imageDimensions, MAX_ORIGINAL_BYTES, MAX_UPLOAD_BYTES} from './image-spec.mjs?v=289065a3c329ceb6';
-import profile from './image-profile.mjs?v=289065a3c329ceb6';
+import {fit, imageDimensions, MAX_ORIGINAL_BYTES, MAX_UPLOAD_BYTES} from './image-spec.mjs?v=8a5314de752a03af';
+import profile from './image-profile.mjs?v=8a5314de752a03af';
 
 let codecs;
 async function compress(file) {

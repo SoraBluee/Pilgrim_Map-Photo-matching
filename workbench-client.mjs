@@ -1,8 +1,8 @@
-import config from './public-config.mjs?v=289065a3c329ceb6';
-import profile from './image-profile.mjs?v=289065a3c329ceb6';
-import {createAccountSession, openAccount, openAccountManagement, signOutAccount} from './account.mjs?v=289065a3c329ceb6';
-import {previewWebp, sha256} from './image-spec.mjs?v=289065a3c329ceb6';
-import {installGalleries, states} from './workbench-gallery.mjs?v=289065a3c329ceb6';
+import config from './public-config.mjs?v=8a5314de752a03af';
+import profile from './image-profile.mjs?v=8a5314de752a03af';
+import {createAccountSession, openAccount, openAccountManagement, signOutAccount} from './account.mjs?v=8a5314de752a03af';
+import {previewWebp, sha256} from './image-spec.mjs?v=8a5314de752a03af';
+import {installGalleries, states} from './workbench-gallery.mjs?v=8a5314de752a03af';
 
 const node = id => document.getElementById(id);
 const status = text => node('account-status').textContent = text;
@@ -64,7 +64,7 @@ export function startShared(view) {
   let galleryRequest;
   const galleryUrls = new Set();
   const galleries = installGalleries({rpc, download, place: () => selectedPlace, role: () => member?.role,
-    signedIn: () => Boolean(member), cleanup: async id => {
+    cleanup: async id => {
       const paths = await rpc('photo_cleanup_claim', {p_id: id});
       if (paths.length) {
         const {error} = await bucket().remove(paths);
@@ -389,7 +389,7 @@ export function startShared(view) {
     queue = files.map(file => ({...rowNode(file.name), id: crypto.randomUUID(), confirmed: new Set()}));
     view.selection.append(...queue.map(item => item.row));
     updateControls();
-    try { worker = new Worker(new URL('./image-worker.mjs?v=289065a3c329ceb6', import.meta.url), {type: 'module'}); }
+    try { worker = new Worker(new URL('./image-worker.mjs?v=8a5314de752a03af', import.meta.url), {type: 'module'}); }
     catch {
       processing = false;
       view.status('浏览器无法启动压图模块。');
