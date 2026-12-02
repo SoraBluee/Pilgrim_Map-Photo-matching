@@ -1,4 +1,4 @@
-import {previewWebp} from './image-spec.mjs?v=053c8d7e6f52e09b';
+import {previewWebp} from './image-spec.mjs?v=289065a3c329ceb6';
 
 export const states = {uploading: '上传未完成', submitted: '待审核', approved: '已通过', rejected: '未通过', imported: '已入库', abandoned: '已关闭'};
 const pageSize = 30;

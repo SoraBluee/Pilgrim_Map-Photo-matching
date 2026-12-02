@@ -1,8 +1,8 @@
-import config from './public-config.mjs?v=053c8d7e6f52e09b';
-import profile from './image-profile.mjs?v=053c8d7e6f52e09b';
-import {openAccount, openAccountManagement, signOutAccount} from './account.mjs?v=053c8d7e6f52e09b';
-import {previewWebp, sha256} from './image-spec.mjs?v=053c8d7e6f52e09b';
-import {installGalleries, states} from './workbench-gallery.mjs?v=053c8d7e6f52e09b';
+import config from './public-config.mjs?v=289065a3c329ceb6';
+import profile from './image-profile.mjs?v=289065a3c329ceb6';
+import {createAccountSession, openAccount, openAccountManagement, signOutAccount} from './account.mjs?v=289065a3c329ceb6';
+import {previewWebp, sha256} from './image-spec.mjs?v=289065a3c329ceb6';
+import {installGalleries, states} from './workbench-gallery.mjs?v=289065a3c329ceb6';
 
 const node = id => document.getElementById(id);
 const status = text => node('account-status').textContent = text;
@@ -20,6 +20,9 @@ const messages = {
   cleanup_incomplete: '还有文件未清理，请重试。',
   review_conflict: '这张图已被审核，请刷新列表。',
   invalid_review: '请输入退回原因，最多 1000 字符。',
+  invalid_place: '请填写有效的地点名称和地图坐标。',
+  place_coordinate_exists: '相同坐标已有记录，请在地图地点列表中查找。',
+  catalog_not_initialized: '请先同步地点目录，再添加地点。',
 };
 
 function backendError(error) {
@@ -52,6 +55,9 @@ function processInWorker(worker, file, index) {
 
 export function startShared(view) {
   if (!globalThis.supabase?.createClient) throw new Error('工作台缺少 Supabase 客户端资源。');
+  const workbenchSession = createAccountSession('workbench');
+  const placeDialog = node('place-dialog');
+  const placeForm = node('add-place-form');
   let sdk, member, userId, selectedPlace;
   let queue = [], worker, queueVersion = 0, busy = false, processing = false;
   let authRevision = 0;
@@ -74,8 +80,9 @@ export function startShared(view) {
   async function rpc(name, args = {}) {
     if (!sdk) throw new Error('请先登录。');
     const caller = sdk;
+    const attempt = authRevision;
     const {data, error} = await caller.rpc(name, args);
-    if (caller !== sdk) throw new Error('会话已结束。');
+    if (caller !== sdk || attempt !== authRevision) throw new Error('会话已结束。');
     if (error?.code === '42501' || error?.code === 'PGRST301') {
       signOut('会话已失效，请重新登录。');
       throw new Error('会话已失效，请重新登录。');
@@ -88,8 +95,9 @@ export function startShared(view) {
 
   async function readMedia(bucket, path, signal) {
     const caller = sdk;
+    const attempt = authRevision;
     const session = (await caller?.auth.getSession())?.data?.session;
-    if (!session?.access_token || caller !== sdk) throw new Error('会话已结束。');
+    if (!session?.access_token || caller !== sdk || attempt !== authRevision) throw new Error('会话已结束。');
     const timeout = AbortSignal.timeout(20000);
     const response = await fetch(config.supabaseUrl + '/functions/v1/photo-media', {
       method: 'POST', cache: 'no-store', redirect: 'error',
@@ -98,7 +106,7 @@ export function startShared(view) {
         Authorization: 'Bearer ' + session.access_token},
       body: JSON.stringify({bucket, path}),
     });
-    if (caller !== sdk) throw new Error('会话已结束。');
+    if (caller !== sdk || attempt !== authRevision) throw new Error('会话已结束。');
     if (!response.ok) {
       const reason = new Error('无法读取照片，请检查权限或网络后重试。');
       reason.status = response.status;
@@ -167,8 +175,7 @@ export function startShared(view) {
     view.selection.replaceChildren();
   }
 
-  function signOut(message) {
-    const previous = sdk;
+  function signOut(message, revoke = true) {
     sdk = undefined;
     authRevision++;
     member = userId = selectedPlace = undefined;
@@ -179,75 +186,113 @@ export function startShared(view) {
     galleries.clear();
     clearExisting();
     view.clearPlaces();
-    signOutAccount();
-    for (const id of ['workspace', 'logout', 'change-password', 'review-section', 'manage-accounts']) node(id).hidden = true;
+    signOutAccount(revoke);
+    if (revoke) workbenchSession.signOut();
+    if (placeDialog.open) placeDialog.close();
+    for (const id of ['workspace', 'logout', 'change-password', 'review-section', 'manage-accounts', 'add-place', 'copy-place-id']) node(id).hidden = true;
     for (const id of ['login', 'owner-entry']) node(id).hidden = false;
     status(message);
-    if (previous) {
-      void previous.auth.stopAutoRefresh();
-      void previous.auth.signOut({scope: 'local'}).catch(() => {});
-    }
   }
 
-  async function loadAccount(session, superAdmin) {
-    const attempt = ++authRevision;
-    sdk = globalThis.supabase.createClient(config.supabaseUrl, config.publishableKey, {auth: {
-      persistSession: false, autoRefreshToken: true, detectSessionInUrl: false,
-    }});
-    const auth = await sdk.auth.setSession(session);
+  function disableLogin(disabled) {
+    for (const id of ['login', 'owner-entry']) node(id).disabled = disabled;
+  }
+
+  async function loadAccount(accountId, attempt, changed = false) {
+    const current = await rpc('photo_me');
     if (attempt !== authRevision) return;
-    userId = auth.data?.user?.id;
-    if (auth.error || !userId) throw new Error('无法接受账户会话，请重试。');
-    member = await rpc('photo_me');
-    if (!member?.role) throw new Error('账号未获授权或已停用。');
+    if (!current?.role) {
+      signOut('账号未获授权或已停用。');
+      return;
+    }
     const catalog = await rpc('photo_catalog');
     if (attempt !== authRevision) return;
-    sdk.auth.onAuthStateChange(event => {
-      if (event === 'SIGNED_OUT' && sdk && attempt === authRevision) {
-        setTimeout(() => { if (attempt === authRevision) signOut('会话已失效，请重新登录。'); }, 0);
-      }
-    });
+    userId = accountId;
+    member = current;
+    const superAdmin = member.superAdmin === true;
     for (const id of ['workspace', 'logout']) node(id).hidden = false;
     node('change-password').hidden = superAdmin;
     node('manage-accounts').hidden = !superAdmin;
+    node('add-place').hidden = !catalog.revision;
     for (const id of ['login', 'owner-entry']) node(id).hidden = true;
     node('review-section').hidden = member.role !== 'maintainer';
-    status(!catalog.revision ? '地点目录尚未同步。'
+    status(changed ? '密码已更新。' : !catalog.revision ? '地点目录尚未同步。'
       : superAdmin ? '已登录 · 超级管理员'
         : member.initialPassword ? '已登录，可使用「修改密码」更新初始密码。' : '已登录。');
-    await view.loadPlaces(catalog);
+    await view.loadPlaces(catalog, changed);
     if (attempt === authRevision && member?.role === 'maintainer') void galleries.review();
+  }
+
+  async function restoreAccount() {
+    const attempt = ++authRevision;
+    disableLogin(true);
+    status('正在恢复登录…');
+    try {
+      const {data, error} = await workbenchSession.sdk.auth.getSession();
+      if (attempt !== authRevision) return;
+      if (error) throw error;
+      if (!data.session?.user?.id) {
+        status('使用管理员发放的 UUID 和密码登录。');
+        return;
+      }
+      sdk = workbenchSession.sdk;
+      await loadAccount(data.session.user.id, attempt);
+    } catch {
+      if (attempt === authRevision) signOut('暂时无法恢复登录，请检查网络后刷新重试。', false);
+    } finally {
+      disableLogin(false);
+    }
   }
 
   async function access(mode, button) {
     button.disabled = true;
     const signIn = mode !== 'change-password';
-    if (signIn) {
-      node('login').disabled = true;
-      node('owner-entry').disabled = true;
-    }
+    if (signIn) disableLogin(true);
+    let attempt = authRevision;
     try {
       const result = await openAccount(mode, member?.memberUuid);
-      if (!result) return;
-      if (!signIn) signOut('密码已更新，请使用新密码登录。');
-      else await loadAccount(result, mode === 'owner-workbench-login');
+      if (!result || attempt !== authRevision) return;
+      if (result.changed && !result.session) {
+        signOut('密码已更新，请使用新密码登录。');
+        return;
+      }
+      attempt = ++authRevision;
+      const auth = await workbenchSession.accept(result.session);
+      if (attempt !== authRevision) return;
+      if (auth.error || !auth.data?.user?.id) throw new Error('无法接受账户会话，请重试。');
+      sdk = workbenchSession.sdk;
+      if (signIn && mode === 'login') signOutAccount();
+      if (result.changed) { clearQueue(); updateControls(); }
+      await loadAccount(auth.data.user.id, attempt, result.changed);
     } catch (error) {
-      if (signIn && sdk) signOut(error.message);
-      else status(error.message);
+      if (attempt === authRevision) signOut(error.message, false);
     } finally {
       button.disabled = false;
-      if (signIn) {
-        node('login').disabled = false;
-        node('owner-entry').disabled = false;
-      }
+      if (signIn) disableLogin(false);
     }
   }
 
   node('login').addEventListener('click', event => void access('login', event.currentTarget));
   node('owner-entry').addEventListener('click', event => void access('owner-workbench-login', event.currentTarget));
   node('manage-accounts').addEventListener('click', openAccountManagement);
-  node('login').disabled = false;
-  node('owner-entry').disabled = false;
+  window.addEventListener('storage', event => {
+    if (event.key === workbenchSession.signedOutKey && event.newValue) signOut('已退出。', false);
+  });
+  workbenchSession.sdk.auth.onAuthStateChange((event, next) => {
+    const attempt = authRevision;
+    if (event === 'SIGNED_OUT' && member) {
+      setTimeout(() => {
+        if (attempt === authRevision) signOut('会话已失效，请重新登录。');
+      }, 0);
+    }
+    if (event === 'SIGNED_IN' && member && next?.user?.id !== userId) {
+      setTimeout(() => {
+        if (attempt !== authRevision) return;
+        signOut('正在恢复登录…', false);
+        void restoreAccount();
+      }, 0);
+    }
+  });
   node('change-password').addEventListener('click', event => {
     if (!canDiscard()) return;
     void access('change-password', event.currentTarget);
@@ -260,6 +305,59 @@ export function startShared(view) {
     view.status('');
   });
   node('logout').addEventListener('click', () => { if (canDiscard()) signOut('已退出。'); });
+
+  node('add-place').addEventListener('click', () => {
+    placeForm.reset();
+    node('add-place-status').textContent = '';
+    placeDialog.showModal();
+    node('new-place-name').focus();
+  });
+  node('cancel-place').addEventListener('click', () => placeDialog.close());
+  node('copy-place-id').addEventListener('click', async () => {
+    if (member?.role !== 'maintainer' || !selectedPlace) return;
+    try {
+      await navigator.clipboard.writeText(selectedPlace);
+      view.status('已复制地点 ID。');
+    } catch {
+      view.status('地点 ID：' + selectedPlace);
+    }
+  });
+  placeDialog.addEventListener('cancel', event => {
+    if (node('save-place').disabled) event.preventDefault();
+  });
+  placeForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = node('save-place');
+    if (!member || button.disabled) return;
+    const name = node('new-place-name').value.trim();
+    const input = node('new-place-coordinates').value.normalize('NFKC').trim();
+    const parts = input.match(/^([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*,\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+))$/);
+    const lat = parts ? Number(parts[1]) : NaN;
+    const lng = parts ? Number(parts[2]) : NaN;
+    const feedback = node('add-place-status');
+    if (!name || !(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) {
+      feedback.textContent = '请填写地点名称，并按纬度、经度顺序输入有效坐标。';
+      return;
+    }
+    button.disabled = node('cancel-place').disabled = true;
+    const attempt = authRevision;
+    let id;
+    try {
+      feedback.textContent = '正在保存…';
+      id = await rpc('photo_add_place', {p_name: name, p_lat: lat, p_lng: lng});
+      const catalog = await rpc('photo_catalog');
+      if (attempt !== authRevision) return;
+      const canFocus = !busy && !queue.some(item => !item.done);
+      await view.loadPlaces(catalog, true, canFocus ? id : undefined);
+      placeDialog.close();
+      status('已添加地点「' + name + '」。');
+    } catch (error) {
+      if (attempt === authRevision) feedback.textContent = id
+        ? '地点已保存，暂时无法刷新列表。可以重试或刷新页面。' : error.message;
+    } finally {
+      button.disabled = node('cancel-place').disabled = false;
+    }
+  });
 
   function canDiscard() {
     return !busy && (!queue.some(item => !item.done) || confirm('还包含未提交的照片，继续会清除本批预览。继续吗？'));
@@ -291,7 +389,7 @@ export function startShared(view) {
     queue = files.map(file => ({...rowNode(file.name), id: crypto.randomUUID(), confirmed: new Set()}));
     view.selection.append(...queue.map(item => item.row));
     updateControls();
-    try { worker = new Worker(new URL('./image-worker.mjs?v=053c8d7e6f52e09b', import.meta.url), {type: 'module'}); }
+    try { worker = new Worker(new URL('./image-worker.mjs?v=289065a3c329ceb6', import.meta.url), {type: 'module'}); }
     catch {
       processing = false;
       view.status('浏览器无法启动压图模块。');
@@ -401,7 +499,12 @@ export function startShared(view) {
     }
   }
 
+  void restoreAccount();
   return {selectFiles, submit, updateControls, showExisting, currentPlace: () => selectedPlace,
     canChangePlace: id => id === selectedPlace || canDiscard(),
-    choosePlace(id) { selectedPlace = id; galleries.select(); }};
+    choosePlace(id) {
+      selectedPlace = id;
+      node('copy-place-id').hidden = member?.role !== 'maintainer';
+      galleries.select();
+    }};
 }

@@ -299,7 +299,7 @@ for (const [id, event] of [['search', 'input'], ['region', 'change']]) {
   element(id).addEventListener(event, () => { renderPlaces(); focusPlaces(); });
 }
 
-async function loadPlaces(snapshot, preserve = false) {
+async function loadPlaces(snapshot, preserve = false, focusId) {
   data = snapshot;
   const region = element('region').value;
   const regions = [...new Set(data.places.map(place => place.region).filter(Boolean))];
@@ -313,7 +313,12 @@ async function loadPlaces(snapshot, preserve = false) {
       element('existing').hidden = true;
     }
   }
+  if (focusId) {
+    element('region').value = '';
+    element('search').value = '';
+  }
   renderPlaces();
+  if (focusId) choose(focusId);
   if (!map && !preserve) {
     element('map-status').textContent = '地点已可选择，正在加载底图…';
     await startMap();
@@ -344,7 +349,7 @@ try {
       element('login').hidden = true;
       throw new Error('请在独立浏览器标签页打开共享工作台。');
     }
-    const {startShared} = await import('./workbench-client.mjs?v=053c8d7e6f52e09b');
+    const {startShared} = await import('./workbench-client.mjs?v=289065a3c329ceb6');
     shared = startShared({status, loadPlaces, clearPlaces, fields, selection, source, files,
       select: choose, setBusy: value => { busy = value; renderPlaces(); }});
   } else {

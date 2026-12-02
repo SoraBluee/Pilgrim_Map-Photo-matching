@@ -8,10 +8,10 @@
   <title>共享地图配图 · ReoNa 聖地巡礼</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./site/vendor/maplibre-6.16.0/maplibre-gl.css">
-  <link rel="stylesheet" href="./place-photo.css?v=053c8d7e6f52e09b">
-  <link rel="stylesheet" href="./shared-photo.css?v=053c8d7e6f52e09b">
+  <link rel="stylesheet" href="./place-photo.css?v=289065a3c329ceb6">
+  <link rel="stylesheet" href="./shared-photo.css?v=289065a3c329ceb6">
   <script defer src="./vendor/supabase.js"></script>
-  <script type="module" src="./place-photo.mjs?v=053c8d7e6f52e09b"></script>
+  <script type="module" src="./place-photo.mjs?v=289065a3c329ceb6"></script>
 </head>
 <body data-mode="shared">
 <main>
@@ -29,7 +29,11 @@
   <p id="account-status" role="status">使用管理员发放的 UUID 和密码登录。</p>
   <div class="layout" id="workspace" hidden>
     <section class="places" aria-labelledby="places-title">
-      <div class="section-heading"><h2 id="places-title">地图地点</h2><span id="place-count"></span></div>
+      <div class="section-heading">
+        <h2 id="places-title">地图地点</h2>
+        <span id="place-count"></span>
+        <button id="add-place" type="button" hidden>添加地点</button>
+      </div>
       <div class="filters">
         <input id="search" type="search" aria-label="搜索地图地点" placeholder="搜索地点或出处">
         <select id="region" aria-label="筛选地区"><option value="">全部地区</option></select>
@@ -39,7 +43,10 @@
       <ul id="place-list" aria-label="地图地点列表"></ul>
     </section>
     <section class="detail" aria-labelledby="place-title">
-      <div class="section-heading"><h2 id="place-title">先选择地图地点</h2></div>
+      <div class="section-heading">
+        <h2 id="place-title">先选择地图地点</h2>
+        <button id="copy-place-id" type="button" hidden>复制地点 ID</button>
+      </div>
       <p id="place-meta" class="hint"></p>
       <form id="photo-form" hidden>
         <fieldset>
@@ -81,6 +88,18 @@
     <ul id="review-photos" class="review-grid"></ul>
     <button id="more-review" type="button" hidden>更多</button>
   </section>
+  <dialog id="place-dialog" class="account-dialog" aria-labelledby="add-place-title">
+    <header><h2 id="add-place-title">添加地点</h2></header>
+    <form id="add-place-form">
+      <label>地点名称<input id="new-place-name" type="text" maxlength="160" required></label>
+      <label>地图坐标<input id="new-place-coordinates" type="text" maxlength="100" required
+        aria-describedby="coordinate-example" placeholder="例如 35.681236, 139.767125" spellcheck="false"></label>
+      <small id="coordinate-example">从 Google 地图复制经纬度，按纬度、经度的顺序粘贴。</small>
+      <p id="add-place-status" role="status"></p>
+      <button id="save-place" class="primary" type="submit">保存地点</button>
+      <button id="cancel-place" type="button">取消</button>
+    </form>
+  </dialog>
   <dialog id="photo-dialog" aria-labelledby="preview-title">
     <form method="dialog"><button type="submit">关闭</button></form>
     <h2 id="preview-title">配图预览</h2>

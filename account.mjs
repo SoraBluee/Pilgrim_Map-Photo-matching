@@ -1,4 +1,4 @@
-import config from './public-config.mjs?v=053c8d7e6f52e09b';
+import config from './public-config.mjs?v=289065a3c329ceb6';
 
 const node = id => document.getElementById(id);
 const dialog = node('account-dialog');
@@ -16,9 +16,73 @@ const errors = {
   account_reset_pending: '密码重置尚未完成。账号已暂停访问，请稍后重新重置。',
   account_transition_failed: '账号状态已变化，请刷新后重试。',
 };
+export function createAccountSession(scope) {
+  const storageKey = 'reona-photo:' + new URL(config.supabaseUrl).host + ':' +
+    new URL(config.workbenchUrl).pathname + ':' + scope;
+  const signedOutKey = storageKey + ':signed-out';
+  const memory = new Map();
+  const read = key => {
+    try { return localStorage.getItem(key) ?? memory.get(key) ?? null; }
+    catch { return memory.get(key) ?? null; }
+  };
+  const write = (key, value) => {
+    try { localStorage.setItem(key, value); memory.delete(key); }
+    catch { memory.set(key, value); }
+  };
+  const remove = key => {
+    memory.delete(key);
+    try { localStorage.removeItem(key); } catch {}
+  };
+  let accessToken;
+  const sdk = globalThis.supabase.createClient(config.supabaseUrl, config.publishableKey, {auth: {
+    persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey,
+    storage: {
+      getItem: key => read(signedOutKey) ? null : read(key),
+      setItem: (key, value) => { if (!read(signedOutKey)) write(key, value); },
+      removeItem: remove,
+    },
+  }});
+  sdk.auth.onAuthStateChange((_event, current) => { accessToken = current?.access_token; });
+  return {
+    sdk, signedOutKey,
+    accept(next) {
+      remove(signedOutKey);
+      return sdk.auth.setSession(next);
+    },
+    signOut() {
+      let oldToken = accessToken;
+      try { oldToken = JSON.parse(read(storageKey))?.access_token ?? oldToken; } catch {}
+      accessToken = undefined;
+      // Clear before the network request. A late refresh must not restore an ended session.
+      write(signedOutKey, '1');
+      remove(storageKey);
+      if (oldToken) void fetch(config.supabaseUrl + '/auth/v1/logout?scope=local', {
+        method: 'POST', cache: 'no-store', redirect: 'error', keepalive: true,
+        headers: {apikey: config.publishableKey, Authorization: 'Bearer ' + oldToken},
+      }).catch(() => {});
+    },
+  };
+}
+
 let pending;
-let ownerToken;
+let ownerRevision = 0;
 let updating = false;
+let managementSession;
+function management() {
+  if (!managementSession) {
+    managementSession = createAccountSession('management');
+    window.addEventListener('storage', event => {
+      if (event.key === managementSession.signedOutKey && event.newValue) signOutAccount(false);
+    });
+  }
+  return managementSession;
+}
+
+async function ownerAccessToken() {
+  const {data, error} = await management().sdk.auth.getSession();
+  if (error) throw new Error('暂时无法恢复管理员会话，请稍后重试。');
+  return data.session?.access_token;
+}
 
 async function call(action, payload = {}, token, signal) {
   const headers = {'Content-Type': 'application/json', apikey: config.publishableKey};
@@ -36,9 +100,9 @@ async function call(action, payload = {}, token, signal) {
   }
   const data = await response.json().catch(() => null);
   if (!response.ok || !data) {
-    if (data?.error === 'owner_required' && ownerToken && ownerToken === token) {
-      clearManagement();
-      if (dialog.open) openAccountManagement();
+    if (data?.error === 'owner_required' && token && token === await ownerAccessToken().catch(() => undefined)) {
+      clearManagement(true);
+      if (dialog.open) void openAccountManagement();
     }
     throw new Error(errors[data?.error] || '暂时无法完成该操作，请稍后重试。');
   }
@@ -50,8 +114,9 @@ function clearCredentials() {
   node('credentials-panel').hidden = true;
 }
 
-function clearManagement() {
-  ownerToken = undefined;
+function clearManagement(revoke) {
+  ownerRevision++;
+  if (revoke) management().signOut();
   node('accounts').replaceChildren();
   clearCredentials();
 }
@@ -95,18 +160,26 @@ export function openAccount(mode, memberUuid) {
   });
 }
 
-export function openAccountManagement() {
-  if (!ownerToken) {
-    void openAccount('owner-login');
-    return;
+export async function openAccountManagement() {
+  const revision = ownerRevision;
+  try {
+    if (!await ownerAccessToken()) {
+      if (revision === ownerRevision) void openAccount('owner-login');
+      return;
+    }
+    if (revision !== ownerRevision) return;
+    display(panel, '成员账号管理');
+    await loadAccounts();
+  } catch (error) {
+    if (revision === ownerRevision) {
+      display(panel, '成员账号管理');
+      feedback(error.message);
+    }
   }
-  display(panel, '成员账号管理');
-  void loadAccounts().catch(error => feedback(error.message));
 }
 
-export function signOutAccount() {
-  if (ownerToken) void call('owner-logout', {}, ownerToken).catch(() => {});
-  clearManagement();
+export function signOutAccount(revoke = true) {
+  clearManagement(revoke);
   settle();
 }
 
@@ -126,13 +199,18 @@ async function submitCredentials(button, task, fields) {
     if (pending !== request) return;
     if (!result) throw new Error('验证服务未返回有效会话，请重试。');
     for (const field of fields) field.value = '';
-    if (result.accessToken) ownerToken = result.accessToken;
+    if (result.managementSession) {
+      const {error} = await management().accept(result.managementSession);
+      if (error) throw new Error('无法保存管理员会话，请重试。');
+      if (pending !== request) { clearManagement(true); return; }
+      ownerRevision++;
+    }
     if (request.mode === 'owner-login') {
       pending = undefined;
       request.resolve(true);
       openAccountManagement();
     } else {
-      settle(result.session || result.changed);
+      settle(result);
     }
   } catch (error) {
     if (pending === request) feedback(error.message);
@@ -160,15 +238,17 @@ ownerForm.addEventListener('submit', event => {
   const field = node('owner-password');
   void submitCredentials(node('owner-submit'), async request => {
     const data = await call(request.mode, {password:field.value}, undefined, request.controller.signal);
-    if (request.mode === 'owner-login' || data.session) return data.accessToken && data;
+    if (request.mode === 'owner-login' || data.session) return data.managementSession && data;
     return null;
   }, [field]);
 });
 
 async function loadAccounts() {
-  const token = ownerToken;
+  const revision = ownerRevision;
+  const token = await ownerAccessToken();
+  if (!token) { if (dialog.open && revision === ownerRevision) void openAccount('owner-login'); return; }
   const {members} = await call('list', {}, token);
-  if (!token || ownerToken !== token) return;
+  if (revision !== ownerRevision) return;
   node('accounts').replaceChildren(...members.map(member => {
     const row = document.createElement('li');
     const title = document.createElement('code');
@@ -194,15 +274,18 @@ async function loadAccounts() {
 }
 
 async function manage(button, action, payload) {
-  if (updating || !ownerToken) return;
-  const token = ownerToken;
+  if (updating) return;
+  const revision = ownerRevision;
   updating = true;
   button.disabled = node('close-account').disabled = node('owner-logout').disabled = true;
   clearCredentials();
   feedback('正在处理…');
   try {
+    const token = await ownerAccessToken();
+    if (revision !== ownerRevision) return;
+    if (!token) { void openAccount('owner-login'); return; }
     const data = await call(action, payload, token);
-    if (ownerToken !== token) return;
+    if (revision !== ownerRevision) return;
     if (data.initialPassword) {
       node('credentials').textContent = 'UUID ' + data.memberUuid + '\n初始密码 ' + data.initialPassword;
       node('credentials-panel').hidden = false;
@@ -219,6 +302,6 @@ async function manage(button, action, payload) {
 node('create-member').addEventListener('click', event => void manage(event.target, 'create', {role: node('new-role').value}));
 node('clear-credentials').addEventListener('click', clearCredentials);
 node('reload-accounts').addEventListener('click', () => {
-  if (!updating && ownerToken) void loadAccounts().catch(error => feedback(error.message));
+  if (!updating) void loadAccounts().catch(error => feedback(error.message));
 });
-node('owner-logout').addEventListener('click', signOutAccount);
+node('owner-logout').addEventListener('click', () => signOutAccount());
